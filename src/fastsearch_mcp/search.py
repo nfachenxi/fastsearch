@@ -14,15 +14,9 @@ import subprocess
 import threading
 import time
 from dataclasses import dataclass, field
-from types import SimpleNamespace
 from typing import Callable, Iterable
 
-from .binaries import IS_WINDOWS, get_binary
-
-try:
-    from . import telemetry as T
-except ImportError:  # the search-only build ships without usage records
-    T = SimpleNamespace(update=lambda **_: None, limit=lambda _reason: None)
+from .binaries import CREATE_NO_WINDOW, IS_WINDOWS, get_binary
 
 # --------------------------------------------------------------------------- config
 
@@ -41,6 +35,11 @@ def _env_list(name: str, default: list[str]) -> list[str]:
 
 def default_excludes() -> list[str]:
     return _env_list("FASTSEARCH_DEFAULT_EXCLUDES", DEFAULT_EXCLUDES)
+
+def effective_excludes(no_ignore: bool, exclude: Iterable[str] | None = None) -> list[str]:
+    """Default excluded dir names (skipped when no_ignore) plus the caller's explicit ones."""
+    names = [] if no_ignore else default_excludes()
+    return names + list(exclude or [])
 
 
 def default_timeout() -> float:
@@ -88,7 +87,6 @@ def normalize_path(p: str | None) -> str:
     if not os.path.isabs(p):
         p = os.path.join(root or os.getcwd(), p)
     p = os.path.normpath(os.path.abspath(p))
-    T.update(normalized_path=p)
     if not os.path.exists(p):
         raise SearchError(f"Path does not exist: {p}", "path_missing")
     return p
@@ -125,7 +123,6 @@ def run_streaming(
     works under any event loop on Windows.
     """
     started = time.perf_counter()
-    T.update(engine=os.path.basename(args[0]))
     timeout = default_timeout() if timeout is None else timeout
     kwargs = {}
     if IS_WINDOWS:
@@ -189,11 +186,6 @@ def run_streaming(
             proc.wait()
         t_err.join(timeout=2)
 
-    T.update(engine_duration_ms=(time.perf_counter() - started) * 1000,
-             returncode=proc.returncode, timed_out=state["timed_out"],
-             stopped_early=stopped, scan_incomplete=state["timed_out"] or stopped)
-    if proc.returncode not in (0, 1, None) and not stopped and not state["timed_out"]:
-        T.update(status="warning", scan_incomplete=True, warning=err_buf.decode("utf-8", "replace")[:2000])
     return RunResult(
         returncode=proc.returncode,
         stderr=err_buf.decode("utf-8", "replace").strip(),
@@ -203,8 +195,17 @@ def run_streaming(
 
 
 def _kill(proc: subprocess.Popen) -> None:
+    if IS_WINDOWS:
+        # Kill the tree first, while the parent is still alive to walk: taskkill /T
+        # resolves children through the parent PID, so killing the parent beforehand
+        # orphans grandchildren that keep holding our stdout/stderr pipes.
+        try:
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                           capture_output=True, timeout=5, creationflags=CREATE_NO_WINDOW)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
     try:
-        proc.kill()
+        proc.kill()  # fallback / non-Windows
     except OSError:
         pass
 
@@ -288,10 +289,7 @@ def find_files(
         args.append("--hidden")
     if no_ignore:
         args.append("--no-ignore")
-    else:
-        for ex in default_excludes():
-            args += ["--exclude", ex]
-    for ex in exclude or []:
+    for ex in effective_excludes(no_ignore, exclude):
         args += ["--exclude", ex]
     if changed_within:
         args += ["--changed-within", changed_within]
@@ -315,9 +313,6 @@ def find_files(
         raise SearchError(f"fd failed (exit {res.returncode}).{_stderr_hint(res)}")
 
     truncated = len(out) > max_results
-    T.update(result_count=min(len(out), max_results), result_unit="entries")
-    if truncated:
-        T.limit("max_results")
     out = sorted(out[:max_results], key=lambda s: s.lower())
 
     lines = []
@@ -392,9 +387,8 @@ def _rg_common_args(
         args.append("--hidden")
     if no_ignore:
         args.append("--no-ignore")
-    else:
-        for ex in default_excludes():
-            args += ["--glob", f"!**/{ex}/**", "--glob", f"!{ex}"]
+    for ex in effective_excludes(no_ignore):
+        args += ["--glob", f"!**/{ex}/**", "--glob", f"!{ex}"]
     if encoding:
         args += ["--encoding", encoding]
     if max_filesize:
@@ -423,7 +417,6 @@ def _display_path(p: str, root: str, relative: bool) -> str:
 def _truncate_line(text: str, start_char: int | None, width: int) -> str:
     if width <= 0 or len(text) <= width:
         return text
-    T.limit("long_line")
     if start_char is None:
         return text[:width] + f" …[+{len(text) - width} chars]"
     left = max(0, start_char - width // 3)
@@ -434,16 +427,18 @@ def _truncate_line(text: str, start_char: int | None, width: int) -> str:
     return pre + text[left:right] + post
 
 
-def _literal_fallback(args: list[str], res: RunResult, literal: bool) -> str:
-    """On an rg regex parse error, swap the pattern (args[-3]) for its literal `|` parts.
+def _literal_fallback(args: list[str], pattern_index: int, res: RunResult, literal: bool) -> str:
+    """On an rg regex parse error, rewrite the pattern at `pattern_index` to literal `|` parts.
 
-    Agents often write `Start(|Init` meaning literal names. Returns a NOTE line, or "" if not applicable.
+    `pattern_index` is recorded where the rg args are built, so adding new args can
+    never silently shift which slot holds the pattern. Agents often write
+    `Start(|Init` meaning literal names. Returns a NOTE line, or "" if not applicable.
     """
     if literal or res.returncode != 2 or "regex parse error" not in res.stderr:
         return ""
-    alts = [a for a in args[-3].split("|") if a] or [args[-3]]
-    args[-3] = "|".join(map(re.escape, alts))
-    T.update(regex_fallback=True)
+    pattern = args[pattern_index]
+    alts = [a for a in pattern.split("|") if a] or [pattern]
+    args[pattern_index] = "|".join(map(re.escape, alts))
     return "NOTE: invalid regex; searched literally for: " + " | ".join(alts) + chr(10)
 
 
@@ -491,7 +486,6 @@ def search_text(
     def bounded(text):
         if len(text) <= max_output_chars:
             return text
-        T.limit("max_output_chars")
         notice = chr(10) + "(TRUNCATED: max_output_chars; narrow scope or raise the budget)"
         return text[:max_output_chars - len(notice)] + notice
 
@@ -509,7 +503,9 @@ def search_text(
     )
     if output == "files":
         args.remove("--json")
-        args += ["--files-with-matches", "--null", "--regexp", pattern, "--", target]
+        args += ["--files-with-matches", "--null"]
+        pattern_index = len(args) + 1
+        args += ["--regexp", pattern, "--", target]
         paths = []
         used = 0
         limited = None
@@ -530,14 +526,11 @@ def search_text(
             return True
 
         res = run_streaming(args, on_path, cwd=cwd, sep=bytes([0]))
-        note = "" if paths else _literal_fallback(args, res, literal)
+        note = "" if paths else _literal_fallback(args, pattern_index, res, literal)
         if note:
             res = run_streaming(args, on_path, cwd=cwd, sep=bytes([0]))
         if res.returncode == 2 and not paths and not res.stopped_early:
             raise SearchError(f"rg error.{_stderr_hint(res)}")
-        T.update(result_count=len(paths), result_unit="files", matched_files=len(paths))
-        if limited:
-            T.limit(limited)
         head = f"{note}{len(paths)} matching file(s)"
         if limited:
             head += f" (TRUNCATED: {limited}; narrow path/include or raise the limit)"
@@ -552,6 +545,7 @@ def search_text(
         args += ["--after-context", str(a)]
     if max_per_file:
         args += ["--max-count", str(int(max_per_file))]
+    pattern_index = len(args) + 1
     args += ["--regexp", pattern, "--", target]
 
     files: dict[str, _FileHits] = {}
@@ -608,19 +602,13 @@ def search_text(
         return True
 
     res = run_streaming(args, on_rec, cwd=cwd)
-    note = "" if files else _literal_fallback(args, res, literal)
+    note = "" if files else _literal_fallback(args, pattern_index, res, literal)
     if note:
         res = run_streaming(args, on_rec, cwd=cwd)
     if res.returncode == 2 and not files and not res.stopped_early:
         raise SearchError(f"rg error.{_stderr_hint(res)}")
 
     n_files = sum(1 for p in order if files[p].n_matches)
-    T.update(result_count=total["matches"], result_unit="match_events", matched_files=n_files)
-    if total["truncated"]:
-        T.limit("max_results")
-    if max_per_file:
-        T.update(per_file_limit=max_per_file)
-        T.limit("max_per_file")
     head = f"{note}{total['matches']} match(es) in {n_files} file(s) under {target}"
     if total["truncated"]:
         head += (f" (TRUNCATED at max_results={max_results}; use count_matches to see the "
@@ -628,7 +616,6 @@ def search_text(
     if res.timed_out:
         head += " (TIMED OUT; results are partial)"
     if budget_limited:
-        T.limit("max_output_chars")
         head += " (TRUNCATED: max_output_chars; narrow path/include/context or raise the budget)"
     if max_per_file:
         head += f" (per-file cap={max_per_file}; additional matches may be omitted)"
@@ -710,7 +697,6 @@ def count_matches(
 
     counts.sort(key=lambda x: (-x[1], x[0].lower()))
     total = sum(n for _, n in counts)
-    T.update(result_count=total, result_unit="occurrences", matched_files=len(counts))
     max_files = max(1, int(max_files))
     head = f"{total} match(es) in {len(counts)} file(s) under {target}"
     if res.timed_out:
@@ -724,7 +710,6 @@ def count_matches(
     for p, n in counts[:max_files]:
         out.append(f"{n:>{width}}  {_display_path(p, root, relative)}")
     if len(counts) > max_files:
-        T.limit("max_files")
         out.append(f"... and {len(counts) - max_files} more file(s) "
                    f"({sum(n for _, n in counts[max_files:])} matches)")
     return "\n".join(out)
@@ -780,7 +765,6 @@ def read_lines(
     with open(p, "rb") as fh:
         sample = fh.read(65536)
     enc = encoding or detect_encoding(sample)
-    T.update(engine="python", effective_encoding=enc, file_bytes=os.path.getsize(p))
     if enc == "binary":
         raise SearchError(f"{p} looks like a binary file (NUL bytes found); pass encoding= to force.")
 
@@ -795,14 +779,10 @@ def read_lines(
             if start <= total <= end:
                 line = line.rstrip("\r\n")
                 if len(line) > max_line_length:
-                    T.limit("long_line")
                     line = line[:max_line_length] + f" …[+{len(line) - max_line_length} chars]"
                 # Unpadded "N<tab>": padding to a fixed width cost ~2 tokens per line
                 # (o200k); the tab still merges with code indentation.
                 out.append(f"{total}\t{line}")
-    T.update(result_count=len(out), result_unit="lines", total_lines=None if has_more else total,
-             has_more=has_more or total > end,
-             read_past_end=start > total and total > 0)
     if total == 0:
         return f"{p} (empty file)"
     if start > total:
@@ -845,10 +825,7 @@ def tree(
         args.append("--hidden")
     if no_ignore:
         args.append("--no-ignore")
-    else:
-        for ex in default_excludes():
-            args += ["--exclude", ex]
-    for ex in exclude or []:
+    for ex in effective_excludes(no_ignore, exclude):
         args += ["--exclude", ex]
 
     entries: list[str] = []
@@ -898,14 +875,11 @@ def tree(
                 lines.append(prefix + branch + name + "/")
                 walk(child, prefix + ("    " if last else "│   "))
         if hidden_n and len(lines) <= max_entries:
-            T.limit("directory_fold")
             lines.append(prefix + f"└── … (+{hidden_n} more)")
 
     walk(node_root, "")
     foot = f"\n{stats['dirs']} dir(s), {stats['files']} file(s) shown (max_depth={max_depth})"
-    T.update(result_count=stats["dirs"] + stats["files"], result_unit="entries")
     if stats["cut"]:
-        T.limit("max_entries")
         foot += f"; output cut at max_entries={max_entries} — use a subdirectory or lower max_depth"
     if len(entries) >= hard_cap or res.timed_out:
         foot += "; directory listing was partial (too large or timed out)"

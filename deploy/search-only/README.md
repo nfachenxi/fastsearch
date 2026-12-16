@@ -1,10 +1,10 @@
 # Fastsearch MCP 纯搜索分享版
 
-提供 tree、find_files、count_matches、search_text、read_lines 和 decompile 六个工具。没有使用记录、数据库、可视化面板或 PowerShell 对比功能。
+提供 tree、find_files、count_matches、search_text、read_lines 和 decompile 六个工具，全部本地运行，不采集任何使用数据。
 
 ## 获取
 
-从 https://github.com/nfachenxi/fastsearch/releases 下载最新的 Fastsearch-MCP-Share.zip。本包由开发仓库的 `scripts/bundle.py searchonly` 自动生成，源码与开发版一致，只是不包含使用记录模块。
+从 https://github.com/nfachenxi/fastsearch/releases 下载最新的 Fastsearch-MCP-Share.zip。本包由开发仓库的 `scripts/bundle.py searchonly` 自动生成，源码与开发版完全一致。
 
 ## 让 AI 帮你安装
 

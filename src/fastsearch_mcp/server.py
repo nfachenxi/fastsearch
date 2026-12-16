@@ -4,13 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import functools
-import time
 from typing import Annotated, Literal, Optional
 
-try:
-    from . import telemetry
-except ImportError:  # the search-only build ships without usage records
-    telemetry = None
 
 from pydantic import Field
 from mcp.types import CallToolResult, TextContent
@@ -70,9 +65,7 @@ def _tool(fn=None, *, read_only=True):
     @functools.wraps(fn)
     async def wrapper(*args, **kwargs):
         try:
-            if telemetry is None:
-                return await asyncio.to_thread(fn, *args, **kwargs)
-            return await asyncio.to_thread(telemetry.invoke, fn, args, kwargs, time.perf_counter())
+            return await asyncio.to_thread(fn, *args, **kwargs)
         except (S.SearchError, BinaryNotFound) as e:
             code = getattr(e, "code", "binary_not_found")
             return CallToolResult(

@@ -10,7 +10,7 @@ async def main():
     with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temp:
         sample = Path(temp) / 'sample.txt'
         sample.write_text('needle' + chr(10) + 'tail', encoding='utf-8')
-        env = dict(os.environ, FASTSEARCH_ALLOWED_ROOTS=str(Path(temp)/'legacy-root'), FASTSEARCH_TELEMETRY_DIR=str(Path(temp)/'unused-log'))
+        env = dict(os.environ, FASTSEARCH_ALLOWED_ROOTS=str(Path(temp)/'legacy-root'))
         params = StdioServerParameters(command=sys.executable, args=['-m','fastsearch_mcp'], env=env)
         async with stdio_client(params) as (r,w):
             async with ClientSession(r,w) as session:
@@ -33,9 +33,8 @@ async def main():
                 assert 'path_missing' in result.content[0].text
                 result = await session.call_tool('decompile', {'dll':str(sample)})
                 assert result.model_dump(by_alias=True)['isError'] and 'not_dll' in result.content[0].text
-        assert not (Path(temp)/'unused-log').exists()
         import fastsearch_mcp.decompile as D
         assert D.find_ilspycmd() == str(D.BUNDLED), 'bundled ilspycmd missing: ' + D.find_ilspycmd()
-        print('PASS: six MCP tools; bundled ilspycmd; compact rules; files search; fast read; path glob; error flag; no usage log created.')
+        print('PASS: six MCP tools; bundled ilspycmd; compact rules; files search; fast read; path glob; error flag.')
 
 asyncio.run(main())

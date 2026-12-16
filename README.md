@@ -38,9 +38,9 @@ FastSearch 默认遵守项目的 `.gitignore`，并跳过 `.git`、`node_modules
 
 ## 选择哪个版本
 
-**日常使用，推荐下载分享版。** 从 [Releases](https://github.com/nfachenxi/fastsearch/releases) 下载 `Fastsearch-MCP-Share.zip`。它包含全部六个工具、所需的 Windows x64 程序、安装脚本和自检程序，不记录调用历史。
+**日常使用，推荐下载分享版。** 从 [Releases](https://github.com/nfachenxi/fastsearch/releases) 下载 `Fastsearch-MCP-Share.zip`。它包含全部六个工具、所需的 Windows x64 程序、安装脚本和自检程序。
 
-**需要改代码或查看使用情况，可以安装本仓库的开发版。** 开发版额外提供本机调用记录和离线报告。两个版本的搜索功能来自同一份源码。
+需要改代码可以从源码安装。两个版本的搜索功能来自同一份源码。
 
 ## 安装
 
@@ -153,27 +153,6 @@ AI 可以根据问题选择下面的工具：
 
 没有额外的工作区路径限制，可以访问哪些文件取决于运行程序的系统权限。
 
-## 查看使用情况（仅开发版）
-
-开发版默认在本机记录调用时间、文件路径、查询内容、耗时和错误信息，不保存返回的源码正文，也不会自动上传或删除记录。分享版不包含这项功能。
-
-运行下面的命令，可以生成最近 30 天的离线报告：
-
-```powershell
-fastsearch-mcp report --days 30
-```
-
-用浏览器打开命令输出的 HTML 文件，就能查看调用次数、耗时趋势、较慢的操作和具体参数。需要重新运行命令才能更新报告。默认记录位置是 `%LOCALAPPDATA%/fastsearch-mcp/usage.sqlite3`。
-
-如果不需要记录，可以在客户端的 MCP 环境变量设置中加入 `FASTSEARCH_TELEMETRY=0`，然后重新连接。记录写入失败不会中断搜索。
-
-开发版还可以抽取部分历史请求，用 PowerShell 执行类似操作，供你参考：
-
-```powershell
-fastsearch-mcp compare --count 5 --days 30
-```
-
-再次生成报告后，可以在页面底部查看对照。两边的文件状态、搜索范围和处理方式可能不同，这些数据不能直接代表 AI 完成整个任务能快多少。测试数据和说明见 [验证记录](benchmarks/verification.md)。
 
 <details>
 <summary>更多设置</summary>
@@ -191,13 +170,8 @@ fastsearch-mcp compare --count 5 --days 30
 | `FASTSEARCH_GITHUB_MIRROR` / `HTTPS_PROXY` | 下载时使用的镜像地址或代理 |
 | `FASTSEARCH_CACHE_DIR` | fd / ripgrep 自动下载后的保存目录 |
 | `FASTSEARCH_DECOMPILE_DIR` | DLL 代码的保存目录 |
-| `FASTSEARCH_TELEMETRY_DIR` | 开发版调用记录的保存目录 |
+| `FASTSEARCH_DECOMPILE_MAX_BYTES` | DLL 快照缓存总大小上限，默认 1GB；超出后按最旧修改时间清理旧快照 |
 
-多个 AI 助手需要共用一个本机服务时，可以这样启动，再把客户端连接地址设为 `http://127.0.0.1:8765/mcp`：
-
-```powershell
-fastsearch-mcp --transport streamable-http --port 8765
-```
 
 只需要匹配文件列表时，AI 可以使用 `search_text(..., output="files")`；只读取少量行且不需要文件总行数时，可以使用 `read_lines(..., count_total=false)`。搜索返回内容默认最多 24000 个字符，可以通过 `max_output_chars` 调整。
 
@@ -223,7 +197,7 @@ uv run --extra test pytest -q -p no:cacheprovider --basetemp="$env:TEMP/fs-test"
 uv run python scripts/bundle.py searchonly
 ```
 
-生成的文件放在 `dist/`。分享版从主源码自动生成，会去掉调用记录和报告功能。随包程序的版本、下载地址和校验值列在 [bundled-binaries.json](bundled-binaries.json)，下载时会检查文件是否与记录一致，并附带上游许可证。
+生成的文件放在 `dist/`。分享版从主源码自动生成。随包程序的版本、下载地址和校验值列在 [bundled-binaries.json](src/fastsearch_mcp/bundled-binaries.json)，运行时自动下载与打包下载都会校验文件与记录一致，并附带上游许可证。
 
 ### 发布新版本
 

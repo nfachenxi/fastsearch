@@ -1,68 +1,106 @@
-"""Entry point: `fastsearch-mcp` (stdio MCP server) plus maintenance subcommands."""
+"""Entry point: `fastsearch-mcp` — local stdio MCP server plus maintenance subcommands.
 
-from __future__ import annotations
+Only local operation is supported: the server always speaks MCP over stdio
+(what Claude Desktop, Codex, Cursor and friends launch directly). There is no
+HTTP/SSE network mode.
+"""
+
 
 import argparse
 import subprocess
 import sys
 
 
-def main(argv: list[str] | None = None) -> None:
-    argv = list(sys.argv[1:] if argv is None else argv)
-    if argv and argv[0] in ('compare', 'report'):
+def _describe(path: str) -> tuple[bool, str]:
+    """(ok, first line of `<tool> --version`); ok=False on startup error, timeout or empty output."""
+    from .binaries import run_tool_version
+    try:
+        ver = run_tool_version(path)
+    except (OSError, subprocess.SubprocessError) as e:
+        return False, f"version check failed: {e}"
+    return bool(ver), (ver.splitlines()[0] if ver else "(no --version output)")
+
+
+def _doctor() -> int:
+    """Report which fd/rg (and optionally ilspycmd) will be used, plus key settings."""
+    from .binaries import TOOLS, BinaryNotFound, cache_dir, find_existing
+    from .decompile import max_cache_bytes, snapshot_root
+    from .search import default_timeout
+
+    print(f"cache dir: {cache_dir()}")
+    ok = True
+    for name, spec in TOOLS.items():
         try:
-            from . import telemetry  # noqa: F401
-        except ImportError:
-            sys.exit(f"fastsearch-mcp {argv[0]}: not available in the search-only build (no usage records)")
-    if argv and argv[0] == 'compare':
-        from .compare import generate_comparison
-        parser = argparse.ArgumentParser(prog='fastsearch-mcp compare')
-        parser.add_argument('--count', type=int, default=5)
-        parser.add_argument('--days', type=int, default=30)
-        parser.add_argument('--seed', type=int)
-        parser.add_argument('--timeout', type=float, default=30)
-        parser.add_argument('--output')
-        args = parser.parse_args(argv[1:])
-        print(generate_comparison(**vars(args)))
-        return
-    if argv and argv[0] == "report":
-        from .report import write_report
-        from .telemetry import db_path
-        parser = argparse.ArgumentParser(prog="fastsearch-mcp report")
-        parser.add_argument("--days", type=int, default=30)
-        parser.add_argument("--output", default=str(db_path().parent / "reports" / "fastsearch.html"))
-        args = parser.parse_args(argv[1:])
-        if args.days < 1:
-            parser.error("--days must be positive")
-        print(write_report(args.output, days=args.days))
-        return
-    ap = argparse.ArgumentParser(prog="fastsearch-mcp", description="fd + ripgrep MCP server")
-    ap.add_argument("--install", action="store_true", help="download fd/rg now (if not on PATH) and exit")
-    ap.add_argument("--doctor", action="store_true", help="show which fd/rg binaries will be used and exit")
-    ap.add_argument("--transport", default="stdio", choices=["stdio", "streamable-http", "sse"])
-    ap.add_argument("--host", default="127.0.0.1")
-    ap.add_argument("--port", type=int, default=8765)
+            path = find_existing(spec)
+        except BinaryNotFound as e:
+            ok = False
+            print(f"{name}: NOT AVAILABLE\n  {e}")
+            continue
+        if path is None:
+            ok = False
+            print(f"{name}: not found; run with --install to download the pinned copy")
+            continue
+        ok_ver, desc = _describe(path)
+        if ok_ver:
+            print(f"{name}: {path}  ({desc})")
+        else:
+            ok = False
+            print(f"{name}: UNUSABLE at {path}\n  {desc}")
+
+    try:
+        from .decompile import find_ilspycmd
+        exe = find_ilspycmd()
+        ok_ver, desc = _describe(exe)
+        print(f"ilspycmd: {exe}  ({desc})" if ok_ver
+              else f"ilspycmd: optional, unusable at {exe}  ({desc})")
+    except Exception as e:  # optional tool, only used by the decompile tool
+        print(f"ilspycmd: optional, not available ({e})")
+
+    print(f"settings: timeout={default_timeout()}s, "
+          f"decompile cache {snapshot_root()} (cap {max_cache_bytes()} bytes)")
+    return 0 if ok else 1
+
+
+def _install() -> int:
+    """Make sure fd/rg are usable locally, downloading pinned copies if needed."""
+    from .binaries import BinaryNotFound, cache_dir, get_binary
+
+    print(f"cache dir: {cache_dir()}")
+    ok = True
+    for name in ("fd", "rg"):
+        try:
+            path = get_binary(name, log=lambda m: print(m, file=sys.stderr))
+        except BinaryNotFound as e:
+            ok = False
+            print(f"{name}: NOT AVAILABLE\n  {e}")
+            continue
+        ok_ver, desc = _describe(path)
+        if ok_ver:
+            print(f"{name}: {path}  ({desc})")
+        else:
+            ok = False
+            print(f"{name}: UNUSABLE at {path}\n  {desc}")
+    return 0 if ok else 1
+
+
+def main(argv: list[str] | None = None) -> None:
+    ap = argparse.ArgumentParser(
+        prog="fastsearch-mcp",
+        description="fd + ripgrep MCP server; runs locally over stdio",
+    )
+    ap.add_argument("--install", action="store_true",
+                    help="verify/prepare local fd/rg (download the pinned copy if missing) and exit")
+    ap.add_argument("--doctor", action="store_true",
+                    help="check fd/rg and optional ilspycmd availability, versions and key settings, then exit")
     a = ap.parse_args(argv)
 
-    if a.install or a.doctor:
-        from .binaries import BinaryNotFound, cache_dir, get_binary
-        ok = True
-        print(f"cache dir: {cache_dir()}")
-        for name in ("fd", "rg"):
-            try:
-                path = get_binary(name, log=lambda m: print(m, file=sys.stderr))
-                ver = subprocess.run([path, "--version"], capture_output=True, text=True).stdout.strip()
-                print(f"{name}: {path}  ({ver.splitlines()[0] if ver else '?'})")
-            except BinaryNotFound as e:
-                ok = False
-                print(f"{name}: NOT AVAILABLE\n  {e}")
-        sys.exit(0 if ok else 1)
+    if a.install:
+        sys.exit(_install())
+    if a.doctor:
+        sys.exit(_doctor())
 
     from .server import mcp
-    if a.transport == "stdio":
-        mcp.run()
-    else:
-        mcp.run(a.transport, host=a.host, port=a.port)
+    mcp.run()  # local stdio only
 
 
 if __name__ == "__main__":

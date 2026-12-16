@@ -366,14 +366,6 @@ def test_mcp_stdio_roundtrip(proj):
                 res = await s.call_tool("read_lines", {"path": os.path.join(proj, "nope.txt")})
                 assert res.model_dump(by_alias=True)["isError"]
                 assert "ERROR [path_missing]" in res.content[0].text
-                import sqlite3
-                import json
-                from fastsearch_mcp.telemetry import db_path
-                with sqlite3.connect(db_path()) as db:
-                    records = [json.loads(row[0]) for row in db.execute('SELECT data FROM calls')]
-                assert len(records) == 4
-                assert records[0]['tool'] == 'search_text'
-                assert records[3]['error_code'] == 'path_missing'
                 return text
 
     print(asyncio.run(go()))

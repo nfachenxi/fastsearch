@@ -2,12 +2,16 @@
 bundled-decompiler resolution. Uses a fake ilspycmd except for the real smoke test."""
 import glob
 import os
+import shutil
+import subprocess
 import sys
 import time
+from pathlib import Path
 
 import pytest
 
 from fastsearch_mcp import decompile as D, search as S
+
 
 FAKE = r'''
 import os, sys, time
@@ -152,3 +156,135 @@ def test_bundled_ilspycmd_smoke(monkeypatch):
     monkeypatch.delenv(D.PATH_ENV, raising=False)
     out = D.decompile(_managed_dll(), "ImmutableArray")
     assert "ilspycmd 11.2.0.10050" in out and "static class ImmutableArray" in out
+
+
+# ---------------------------------------------------------------- cache hygiene
+
+def test_streaming_hash_matches_hashlib(fake):
+    import hashlib
+    dll, _ = fake
+    dll.write_bytes(os.urandom(3 << 20))  # larger than one 1 MB chunk
+    assert D._sha256(str(dll)) == hashlib.sha256(dll.read_bytes()).hexdigest()
+
+
+def test_max_cache_bytes_parsing(monkeypatch):
+    monkeypatch.delenv("FASTSEARCH_DECOMPILE_MAX_BYTES", raising=False)
+    assert D.max_cache_bytes() == D.DEFAULT_MAX_CACHE_BYTES
+    monkeypatch.setenv("FASTSEARCH_DECOMPILE_MAX_BYTES", "500M")
+    assert D.max_cache_bytes() == 500 * (1 << 20)
+    monkeypatch.setenv("FASTSEARCH_DECOMPILE_MAX_BYTES", "junk!")
+    assert D.max_cache_bytes() == D.DEFAULT_MAX_CACHE_BYTES
+
+
+def test_tmp_cleanup_scope_and_timing(fake):
+    dll, _ = fake
+    root = D.snapshot_root()
+    root.mkdir(parents=True, exist_ok=True)
+    stale = root / (D.TMP_PREFIX + "crashed" + ".tmp")
+    stale.mkdir()
+    (stale / "junk.cs").write_text("x")
+    old = time.time() - D.EXPORT_TIMEOUT - 60
+    os.utime(stale, (old, old))
+    active = root / (D.TMP_PREFIX + "running" + ".tmp")   # export in progress: keep
+    active.mkdir()
+    (active / "busy.cs").write_text("x")
+    unrelated = root / "user-notes"                       # not ours: never touched
+    unrelated.mkdir()
+    D.decompile(str(dll))
+    assert not stale.exists()
+    assert active.is_dir()
+    assert unrelated.is_dir()
+
+
+def test_cache_limit_only_evicts_managed_snapshots(fake, monkeypatch):
+    dll, _ = fake
+    root = D.snapshot_root()
+    root.mkdir(parents=True, exist_ok=True)
+    managed, unrelated = root / "Old-dead-ilspy0", root / "unrelated-stuff"
+    for d in (managed, unrelated):
+        d.mkdir()
+        (d / "x.cs").write_text("x" * 500)
+    os.utime(managed, (1_000_000, 1_000_000))
+    monkeypatch.setenv("FASTSEARCH_DECOMPILE_MAX_BYTES", "100")
+    D.decompile(str(dll))
+    assert not managed.exists()
+    assert unrelated.is_dir()
+
+
+def test_failed_eviction_keeps_bytes_counted(tmp_path, monkeypatch):
+    # The locked snapshot fails to delete; its bytes stay counted, so eviction
+    # must still remove the next-oldest managed snapshot to honor the cap.
+    root = tmp_path
+    keep = root / "keep-ilspy9"
+    keep.mkdir()
+    (keep / "k.cs").write_text("x" * 100)
+    locked, victim = root / "A-locked-ilspy0", root / "B-old-ilspy0"
+    for d, mtime in ((locked, 1_000_000), (victim, 2_000_000)):
+        d.mkdir()
+        (d / "x.cs").write_text("x" * 500)
+        os.utime(d, (mtime, mtime))
+    real_rmtree = shutil.rmtree
+
+    def failing_rmtree(p, **kw):
+        if Path(p).name == locked.name:
+            raise OSError("locked")
+        real_rmtree(p, **kw)
+
+    monkeypatch.setattr(D.shutil, "rmtree", failing_rmtree)
+    monkeypatch.setenv("FASTSEARCH_DECOMPILE_MAX_BYTES", "300")
+    D._enforce_cache_limit(root, keep=keep)
+    assert locked.is_dir()
+    assert not victim.exists()
+
+
+def test_cache_limit_evicts_oldest_snapshots(fake, monkeypatch):
+    dll, _ = fake
+    root = D.snapshot_root()
+    root.mkdir(parents=True, exist_ok=True)
+    old1, old2 = root / "OldA-dead-ilspy0", root / "OldB-dead-ilspy0"
+    for d, mtime in ((old1, 1_000_000), (old2, 2_000_000)):
+        d.mkdir()
+        (d / "x.cs").write_text("x" * 200)
+        os.utime(d, (mtime, mtime))
+    monkeypatch.setenv("FASTSEARCH_DECOMPILE_MAX_BYTES", "300")
+    out = D.decompile(str(dll))
+    assert not old1.exists()      # oldest evicted
+    assert old2.exists()           # fits the cap once the oldest is gone
+    assert str(root) in out        # the fresh snapshot is always kept
+
+
+def test_kill_takes_down_process_tree_on_windows(monkeypatch):
+    from fastsearch_mcp import search as S
+    calls = []
+
+    class Proc:
+        pid = 4242
+
+        def kill(self):
+            calls.append("kill")
+
+    monkeypatch.setattr(S, "IS_WINDOWS", True)
+    monkeypatch.setattr(S.subprocess, "run", lambda a, **k: calls.append(a))
+    S._kill(Proc())
+    # taskkill /T resolves the tree through the still-alive parent, so it must run first
+    assert calls[0][:4] == ["taskkill", "/F", "/T", "/PID"] and calls[0][4] == "4242"
+    assert calls[1] == "kill"
+
+
+def test_kill_falls_back_when_taskkill_fails(monkeypatch):
+    from fastsearch_mcp import search as S
+    killed = []
+
+    class Proc:
+        pid = 4242
+
+        def kill(self):
+            killed.append(True)
+
+    def boom(args, timeout=5.0, **k):
+        raise subprocess.TimeoutExpired(args, timeout)
+
+    monkeypatch.setattr(S, "IS_WINDOWS", True)
+    monkeypatch.setattr(S.subprocess, "run", boom)
+    S._kill(Proc())  # must not raise
+    assert killed == [True]

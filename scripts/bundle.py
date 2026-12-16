@@ -9,9 +9,8 @@ executables plus their licenses to <dir>/src/fastsearch_mcp/bin/<tool>/. The bin
 folders are git-ignored; pyproject's hatch `artifacts` still ships them in the wheel.
 
 searchonly: generates the search-only deploy package from this repo's single source:
-the deploy/search-only templates, the search modules (no telemetry/report/compare, so
-nothing is recorded), version "<x.y.z>+searchonly", the bundled binaries, and
-<out>.zip with one top-level folder named like <out>.
+the deploy/search-only templates, the runtime modules, version "<x.y.z>+searchonly",
+the bundled binaries, and <out>.zip with one top-level folder named like <out>.
 
 Downloads honour HTTPS_PROXY. Never runs anything it downloads.
 """
@@ -29,15 +28,14 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-MANIFEST = ROOT / "bundled-binaries.json"
+MANIFEST = ROOT / "src" / "fastsearch_mcp" / "bundled-binaries.json"
 BIN = Path("src") / "fastsearch_mcp" / "bin"
 DEPLOY = ROOT / "deploy" / "search-only"
-SEARCH_ONLY_OUT = ROOT / "dist" / "Fastsearch-MCP-Share"
-# Everything else in the package (telemetry, report, compare, assets) is dev-only.
+# The share package ships exactly the runtime modules plus the pinned-binary manifest.
 SEARCH_ONLY_MODULES = ["__init__.py", "__main__.py", "binaries.py", "decompile.py", "search.py", "server.py"]
 SEARCH_ONLY_DESCRIPTION = ("MCP server giving AI agents fast, gitignore-aware file & text search via fd and "
                            "ripgrep, plus version-pinned .NET decompile snapshots (Windows-friendly). "
-                           "Search-only build: no usage records.")
+                           "Portable share build.")
 SKIP = {".venv", "__pycache__", ".pytest_cache"}
 
 
@@ -95,7 +93,7 @@ def build_searchonly(out: Path, bundle: bool = True) -> None:
     shutil.copytree(DEPLOY, out, ignore=shutil.ignore_patterns(*SKIP, "*.pyc"))
     pkg = out / "src" / "fastsearch_mcp"
     pkg.mkdir(parents=True)
-    for name in SEARCH_ONLY_MODULES:
+    for name in SEARCH_ONLY_MODULES + ["bundled-binaries.json"]:
         shutil.copy2(ROOT / "src" / "fastsearch_mcp" / name, pkg / name)
 
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
