@@ -16,7 +16,7 @@ async def main():
             async with ClientSession(r,w) as session:
                 await session.initialize()
                 tools = (await session.list_tools()).tools
-                assert {t.name for t in tools} == {'tree','find_files','search_text','count_matches','read_lines','decompile'}
+                assert {t.name for t in tools} == {'tree','find_files','search_text','count_matches','read_lines','decompile','java_decompile'}
                 assert all('MUST use' in t.description for t in tools)
                 assert all(len(t.description) < 1000 for t in tools)
                 for tool,args in [('tree',{'path':temp}),('find_files',{'path':temp,'pattern':'*.txt'}),('search_text',{'path':str(sample),'pattern':'needle'}),('count_matches',{'path':str(sample),'pattern':'needle'}),('read_lines',{'path':str(sample)})]:
@@ -33,8 +33,12 @@ async def main():
                 assert 'path_missing' in result.content[0].text
                 result = await session.call_tool('decompile', {'dll':str(sample)})
                 assert result.model_dump(by_alias=True)['isError'] and 'not_dll' in result.content[0].text
+                result = await session.call_tool('java_decompile', {'path':str(sample)})
+                assert result.model_dump(by_alias=True)['isError'] and 'not_java' in result.content[0].text
         import fastsearch_mcp.decompile as D
+        import fastsearch_mcp.java_decompile as J
         assert D.find_ilspycmd() == str(D.BUNDLED), 'bundled ilspycmd missing: ' + D.find_ilspycmd()
-        print('PASS: six MCP tools; bundled ilspycmd; compact rules; files search; fast read; path glob; error flag.')
+        assert J.VINEFLOWER.bundled.is_file() and J.CFR.bundled.is_file(), 'bundled Java decompilers missing'
+        print('PASS: seven MCP tools; bundled ilspycmd, Vineflower and CFR; compact rules; files search; fast read; path glob; error flag.')
 
 asyncio.run(main())

@@ -25,7 +25,8 @@ def test_searchonly_build_matches_source(tmp_path):
     assert '+searchonly"' in (out / "pyproject.toml").read_text(encoding="utf-8")
     assert '+searchonly"' in (pkg / "__init__.py").read_text(encoding="utf-8")
     # Modules are copied unchanged, so the two builds cannot drift apart.
-    for name in ("search.py", "server.py", "decompile.py", "binaries.py", "__main__.py"):
+    for name in ("search.py", "server.py", "decompile.py", "java_decompile.py",
+                 "binaries.py", "__main__.py"):
         assert (pkg / name).read_bytes() == (ROOT / "src" / "fastsearch_mcp" / name).read_bytes(), name
     assert (pkg / "bundled-binaries.json").read_bytes() == \
         (ROOT / "src" / "fastsearch_mcp" / "bundled-binaries.json").read_bytes()

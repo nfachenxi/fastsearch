@@ -1,6 +1,6 @@
 # Fastsearch MCP 纯搜索分享版
 
-提供 tree、find_files、count_matches、search_text、read_lines 和 decompile 六个工具，全部本地运行，不采集任何使用数据。
+提供 tree、find_files、count_matches、search_text、read_lines、decompile 和 java_decompile 七个工具，全部本地运行，不采集任何使用数据。
 
 ## 获取
 
@@ -18,7 +18,7 @@ Windows 需要 Python 3.10+ 和 uv。将文件夹放到固定位置，在 PowerS
 
 安装脚本创建本目录 .venv 并输出 MCP command 路径。若所在组织的策略不允许 Bypass，使用组织批准的脚本运行方式。参考 config-examples，将 command 替换为实际路径。更新已有安装也需重新运行脚本并重连 MCP。
 
-已打包 Windows x64 的 fd 10.5.2、ripgrep 15.2.0 和 ilspycmd 11.2.0（反编译器，自包含，无需 .NET），附上游许可证；安装后自动使用，无需单独下载。二进制来源和 SHA-256 见 src/fastsearch_mcp/bin/BUNDLED-BINARIES.json。Python、uv 和 Python 包依赖仍需准备。
+已打包 Windows x64 的 fd 10.5.2、ripgrep 15.2.0 和 ilspycmd 11.2.0（.NET 反编译器，自包含，无需 .NET）以及 Vineflower 1.12.0 / CFR 0.152（Java 反编译器 JAR），附上游许可证；安装后自动使用，无需单独下载。二进制来源和 SHA-256 见 src/fastsearch_mcp/bin/BUNDLED-BINARIES.json。Java 反编译需要本机已安装 Java 17+（仅用 CFR 时 8+），运行时不随包提供。Python、uv 和 Python 包依赖仍需准备。
 
 ## 使用
 
@@ -42,11 +42,15 @@ Windows 需要 Python 3.10+ 和 uv。将文件夹放到固定位置，在 PowerS
 - read_lines 行号不再补齐宽度（12<TAB>内容），约省 19% 输出 token。
 - 工具描述中的回退规则只保留在服务器说明里，每个工具只留一句 MUST，减少每次请求的固定开销。
 
+2026-12-16 新增 java_decompile：
+
+- java_decompile(path, type)：把 Java .jar 或 .class 反编译成快照。默认用随包的 Vineflower 1.12（需要 Java 17+），失败时自动改用随包的 CFR 0.152（需要 Java 8+）。快照目录名带文件内容哈希和反编译器版本，同一版本只导出一次。传 type 可直接返回类源码（支持 com.example.Foo、Foo 或 Foo$Inner）；否则返回快照目录，再用 search_text / read_lines 检索。.class 输入会连同同名的内嵌类一起导出。Java 运行时按 FASTSEARCH_JAVA_PATH、JAVA_HOME、PATH 的顺序查找，不自动下载；FASTSEARCH_VINEFLOWER_PATH / FASTSEARCH_CFR_PATH 可指定其他 JAR。
+
 ## 自检
 
     ./.venv/Scripts/python.exe check.py
 
-自检使用临时文件，检查全部六个 MCP 工具、随包反编译器、必用规则、旧路径限制变量不再生效、错误标记和无使用日志。也可以用 ./.venv/Scripts/fastsearch-mcp.exe --doctor 检查 fd/rg。
+自检使用临时文件，检查全部七个 MCP 工具、随包反编译器、必用规则、旧路径限制变量不再生效、错误标记和无使用日志。也可以用 ./.venv/Scripts/fastsearch-mcp.exe --doctor 检查 fd/rg、Java 和反编译器（--doctor 不联网下载）。
 
 ## 工具规则与路径访问
 
@@ -58,6 +62,6 @@ Windows 需要 Python 3.10+ 和 uv。将文件夹放到固定位置，在 PowerS
 
 ## 分享边界
 
-本包无个人使用数据，不是离线安装包，不捆绑 Python、uv 和 Python 第三方依赖。安装后不要分享 .venv，它不可跨机器复制；移动目录后重新安装并更新客户端路径。SDK 可能输出 stderr 诊断，二进制可能写入下载缓存，这些不属于使用日志采集。
+本包无个人使用数据，不是离线安装包，不捆绑 Python、uv、Python 第三方依赖和 Java 运行时。安装后不要分享 .venv，它不可跨机器复制；移动目录后重新安装并更新客户端路径。SDK 可能输出 stderr 诊断，二进制可能写入下载缓存，这些不属于使用日志采集。
 
 安装后运行 check.py 验证当前环境。版本号带 +searchonly 后缀，例如 0.3.0+searchonly。

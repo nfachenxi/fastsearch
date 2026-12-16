@@ -25,6 +25,7 @@ except Exception:  # pragma: no cover
 
 from . import search as S
 from . import decompile as D
+from . import java_decompile as JD
 from .binaries import BinaryNotFound
 
 INSTRUCTIONS = """\
@@ -48,6 +49,8 @@ Known filename: find_files. Known text: search_text; output=files lists paths on
 Common patterns: count_matches for distribution. Unfamiliar layout: tree.
 .NET DLL source: decompile(dll, type) gives a snapshot pinned to the DLL's hash; search
 inside it instead of re-decompiling or trusting older decompiled folders.
+Java source: java_decompile(path, type) does the same for .jar / .class with Vineflower
+(CFR fallback) and the local Java runtime.
 
 Notes: always pass absolute paths (Windows `C:\\x`, `C:/x`, Git-Bash `/c/x` all work).
 .gitignore'd files and node_modules/.git/.venv etc. are skipped unless no_ignore=true.
@@ -234,3 +237,19 @@ def decompile(
     search_text / read_lines.
     """
     return D.decompile(dll, type)
+
+
+@_tool(read_only=False)
+def java_decompile(
+    path: Annotated[str, Field(description="Absolute path of a .jar or .class file.")],
+    type: Annotated[Optional[str], Field(description="Class name, e.g. 'com.example.Foo' or 'Foo'. Returns its source; omit to get only the snapshot directory.")] = None,
+) -> str:
+    """Decompile a Java .jar or .class with Vineflower (CFR fallback) into a snapshot pinned
+    to the artifact's SHA256 and the decompiler version (bundled jars are used when present).
+
+    The whole artifact is exported once per version and cached; later calls are instant.
+    A .class input also pulls in its sibling nested classes. Uses the Java runtime already
+    installed on this machine (JAVA_HOME / PATH / FASTSEARCH_JAVA_PATH), never a download.
+    Search the returned snapshot with search_text / read_lines.
+    """
+    return JD.decompile(path, type)

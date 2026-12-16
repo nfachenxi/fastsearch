@@ -129,6 +129,13 @@ def _manifest() -> list[dict]:
     except (OSError, ValueError):
         return []
 
+def manifest_tool(name: str) -> dict | None:
+    """Manifest entry for a tool by logical name, or None when absent/unreadable."""
+    for entry in _manifest():
+        if entry.get("tool") == name:
+            return entry
+    return None
+
 
 def _pinned_downloads(spec: ToolSpec, version: str) -> dict[str, str]:
     """{github release url: sha256} for the pinned version of this tool."""

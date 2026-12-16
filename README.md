@@ -31,6 +31,7 @@
 - “查一下哪些文件用到了这个函数。”
 - “只读这个文件的第 100 到 150 行。”
 - “这个项目只有 DLL，帮我导出可以查看的 C# 代码，再找一下相关逻辑。”
+- “这个 JAR 包里有没有处理配置的代码？帮我导出 Java 源码再看。”
 
 FastSearch 默认遵守项目的 `.gitignore`，并跳过 `.git`、`node_modules`、`.venv` 等通常不需要搜索的目录。它会控制返回内容的长度，结果太多时提醒 AI 缩小范围，避免一次返回大量无关内容。
 
@@ -38,7 +39,7 @@ FastSearch 默认遵守项目的 `.gitignore`，并跳过 `.git`、`node_modules
 
 ## 选择哪个版本
 
-**日常使用，推荐下载分享版。** 从 [Releases](https://github.com/nfachenxi/fastsearch/releases) 下载 `Fastsearch-MCP-Share.zip`。它包含全部六个工具、所需的 Windows x64 程序、安装脚本和自检程序。
+**日常使用，推荐下载分享版。** 从 [Releases](https://github.com/nfachenxi/fastsearch/releases) 下载 `Fastsearch-MCP-Share.zip`。它包含全部七个工具、所需的 Windows x64 程序、安装脚本和自检程序。
 
 需要改代码可以从源码安装。两个版本的搜索功能来自同一份源码。
 
@@ -71,7 +72,7 @@ uv tool install --force .
 fastsearch-mcp --doctor
 ```
 
-其中 `fetch` 会下载搜索和 DLL 代码导出所需的程序，`--doctor` 用来检查 fd 和 ripgrep 是否可用。
+其中 `fetch` 会下载搜索、DLL 和 Java 代码导出所需的程序，`--doctor` 用来检查 fd、ripgrep 和 Java 反编译环境是否可用（`--doctor` 本身不会联网下载）。Java 反编译使用本机已安装的 Java 运行时，不随包提供：优先使用 Vineflower（需要 Java 17+），失败时改用 CFR（需要 Java 8+）。
 
 ## 连接 AI 客户端
 
@@ -130,8 +131,9 @@ AI 可以根据问题选择下面的工具：
 | `search_text` | 搜索文件里的文字或代码 |
 | `read_lines` | 读取文件的指定几行 |
 | `decompile` | 将 .NET DLL 中的代码导出到本机，方便继续查找 |
+| `java_decompile` | 将 Java .jar / .class 中的代码导出到本机，方便继续查找 |
 
-已知文件和行号时，可以直接读取，不必先搜索一遍。查 DLL 时，同一份 DLL 和同一版本的导出工具只需导出一次；DLL 更新后会生成新的副本。
+已知文件和行号时，可以直接读取，不必先搜索一遍。查 DLL 或 JAR 时，同一份文件和同一版本的导出工具只需导出一次；文件更新后会生成新的副本。
 
 如果希望 AI 持续遵守搜索规则，可以把本仓库 [AGENTS.md](AGENTS.md) 中的规则加入项目的 `AGENTS.md`、`CLAUDE.md` 或客户端规则文件。这些规则用于指导 AI，不会拦截终端命令。
 
@@ -139,7 +141,7 @@ AI 可以根据问题选择下面的工具：
 
 **会修改我的文件吗？**
 
-搜索和读取不会修改原文件。DLL 导出的代码保存在 `%LOCALAPPDATA%/fastsearch-mcp/decompile`，旧副本不会自动清理。
+搜索和读取不会修改原文件。DLL 和 Java 反编译出的代码保存在 `%LOCALAPPDATA%/fastsearch-mcp/decompile`，旧副本不会自动清理。
 
 **为什么找不到文件或中文？**
 
@@ -161,16 +163,18 @@ AI 可以根据问题选择下面的工具：
 
 | 设置 | 作用 |
 | --- | --- |
-| `FASTSEARCH_TIMEOUT` | 搜索等待时间，默认 30 秒；DLL 导出单独限制为 300 秒 |
+| `FASTSEARCH_TIMEOUT` | 搜索等待时间，默认 30 秒；DLL 导出单独限制为 300 秒，Java 导出为 600 秒 |
 | `FASTSEARCH_DEFAULT_ROOT` | 使用相对路径时，从哪个目录开始查找；工具调用仍建议填写完整路径 |
 | `FASTSEARCH_DEFAULT_EXCLUDES` | 默认跳过的目录名称，用逗号分隔；设为空字符串可取消默认排除 |
 | `FASTSEARCH_FD_PATH` / `FASTSEARCH_RG_PATH` | 手动指定 fd / ripgrep 的程序位置 |
 | `FASTSEARCH_ILSPYCMD_PATH` | 手动指定 DLL 导出工具的位置 |
-| `FASTSEARCH_NO_DOWNLOAD` | 设为 `1`，禁止自动下载 fd / ripgrep |
+| `FASTSEARCH_JAVA_PATH` | 手动指定 Java 运行时的位置；默认依次检查 `JAVA_HOME` 和 PATH |
+| `FASTSEARCH_VINEFLOWER_PATH` / `FASTSEARCH_CFR_PATH` | 手动指定 Java 反编译器 JAR 的位置 |
+| `FASTSEARCH_NO_DOWNLOAD` | 设为 `1`，禁止自动下载 fd / ripgrep / Java 反编译器 |
 | `FASTSEARCH_GITHUB_MIRROR` / `HTTPS_PROXY` | 下载时使用的镜像地址或代理 |
-| `FASTSEARCH_CACHE_DIR` | fd / ripgrep 自动下载后的保存目录 |
-| `FASTSEARCH_DECOMPILE_DIR` | DLL 代码的保存目录 |
-| `FASTSEARCH_DECOMPILE_MAX_BYTES` | DLL 快照缓存总大小上限，默认 1GB；超出后按最旧修改时间清理旧快照 |
+| `FASTSEARCH_CACHE_DIR` | fd / ripgrep / Java 反编译器自动下载后的保存目录 |
+| `FASTSEARCH_DECOMPILE_DIR` | DLL 和 Java 代码的保存目录 |
+| `FASTSEARCH_DECOMPILE_MAX_BYTES` | DLL 和 Java 快照缓存总大小上限，默认 1GB；超出后按最旧修改时间清理旧快照 |
 
 
 只需要匹配文件列表时，AI 可以使用 `search_text(..., output="files")`；只读取少量行且不需要文件总行数时，可以使用 `read_lines(..., count_total=false)`。搜索返回内容默认最多 24000 个字符，可以通过 `max_output_chars` 调整。

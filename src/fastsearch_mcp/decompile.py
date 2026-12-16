@@ -16,6 +16,7 @@ from .binaries import EXE, cache_dir, run_tool_version
 
 EXPORT_TIMEOUT = 300  # full export of a ~5 MB game assembly measured at 1.7 s (ilspycmd 11.2); one past call hung 3.2 h
 DEFAULT_MAX_CACHE_BYTES = 1 << 30  # 1 GiB of decompiled snapshots before old ones are evicted
+STALE_TMP_AGE = 900  # strictly above both EXPORT_TIMEOUT (300) and java_decompile.EXPORT_TIMEOUT (600)
 PATH_ENV = "FASTSEARCH_ILSPYCMD_PATH"
 TMP_PREFIX = ".fastsearch-tmp-"  # our export temp dirs; only these are ever cleaned up
 BUNDLED = Path(__file__).parent / "bin" / "ilspycmd" / ("ilspycmd" + EXE)
@@ -23,6 +24,7 @@ _versions: dict[tuple[str, float], str] = {}
 
 
 def snapshot_root() -> Path:
+    """Root for .NET and Java decompile snapshots (FASTSEARCH_DECOMPILE_DIR overrides)."""
     return Path(os.environ.get("FASTSEARCH_DECOMPILE_DIR") or cache_dir().parent / "decompile")
 
 
@@ -82,21 +84,26 @@ def _sha256(path: str) -> str:
 
 
 def _is_managed_snapshot(p: Path) -> bool:
-    """True only for snapshot dirs exported by this module (name embeds `-ilspy<version>`)."""
-    return p.is_dir() and "-ilspy" in p.name
+    """True only for snapshot dirs exported by this package, matching the exact
+    name format `<stem>-<12 hex sha>-<ilspy|vineflower|cfr><version>`; plain
+    directories like `notes-cfr-backup` never qualify."""
+    return p.is_dir() and _SNAPSHOT_RE.match(p.name) is not None
 
 
-def _clean_stale_tmp(root: Path) -> None:
-    """Remove only our own temp exports left behind by crashed runs, and only once
-    they have been idle past EXPORT_TIMEOUT — never an export in progress, never
-    anything we did not create."""
+_SNAPSHOT_RE = re.compile(r"^.+-[0-9a-f]{12}-(?:ilspy|vineflower|cfr).+$")
+
+
+def _clean_stale_tmp(root: Path, max_age: float = STALE_TMP_AGE) -> None:
+    """Remove only our own temp exports left behind by crashed runs, and only
+    once idle past `max_age` (default safely above every module's export
+    timeout) — never an export in progress, never anything we did not create."""
     if not root.is_dir():
         return
     for p in root.iterdir():
         if not (p.is_dir() and p.name.startswith(TMP_PREFIX) and p.name.endswith(".tmp")):
             continue
         try:
-            if time.time() - p.stat().st_mtime > EXPORT_TIMEOUT:
+            if time.time() - p.stat().st_mtime > max_age:
                 shutil.rmtree(p, ignore_errors=True)
         except OSError:
             pass

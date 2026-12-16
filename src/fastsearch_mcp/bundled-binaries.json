@@ -55,5 +55,45 @@
         "save_as": "LICENSE"
       }
     ]
+  },
+  {
+    "tool": "vineflower",
+    "version": "1.12.0",
+    "license": "Apache-2.0",
+    "note": "Java decompiler jar: needs a local Java 17+ runtime (not bundled).",
+    "downloads": [
+      {
+        "url": "https://github.com/Vineflower/vineflower/releases/download/1.12.0/vineflower-1.12.0.jar",
+        "sha256": "1dfcfe974395734fa467ce620661c7623d05ba83670de0529b1fbd63ff548b9d",
+        "verified": "pinned on first download 2026-11-15 from the GitHub release",
+        "save_as": "vineflower.jar"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/Vineflower/vineflower/1.12.0/LICENSE.md",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "verified": "LICENSE.md at tag 1.12.0",
+        "save_as": "LICENSE"
+      }
+    ]
+  },
+  {
+    "tool": "cfr",
+    "version": "0.152",
+    "license": "MIT",
+    "note": "Fallback Java decompiler jar: needs a local Java 8+ runtime (not bundled).",
+    "downloads": [
+      {
+        "url": "https://repo1.maven.org/maven2/org/benf/cfr/0.152/cfr-0.152.jar",
+        "sha256": "f686e8f3ded377d7bc87d216a90e9e9512df4156e75b06c655a16648ae8765b2",
+        "verified": "pinned on first download 2026-11-15 from Maven Central",
+        "save_as": "cfr.jar"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/leibnitz27/cfr/c4145259dfcd8ad3e99004e4d9ecb0aed55dcc5a/LICENSE",
+        "sha256": "d0b36fd265410a15e634220fdc6101976582799a09c69764f44bc21c21611527",
+        "verified": "CFR LICENSE at master commit c414525 (2026-11-15)",
+        "save_as": "LICENSE"
+      }
+    ]
   }
 ]

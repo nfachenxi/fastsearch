@@ -183,7 +183,10 @@ def run_streaming(
             proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
             _kill(proc)
-            proc.wait()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass  # grandchildren may hold the pipes; never block the caller forever
         t_err.join(timeout=2)
 
     return RunResult(

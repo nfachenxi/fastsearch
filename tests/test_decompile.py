@@ -176,6 +176,21 @@ def test_max_cache_bytes_parsing(monkeypatch):
     assert D.max_cache_bytes() == D.DEFAULT_MAX_CACHE_BYTES
 
 
+def test_is_managed_snapshot_matches_only_our_export_names(tmp_path):
+    good = ["Game-0123456abcde-ilspy11.2.0.10050", "Game-0123456abcde-vineflower1.11.2",
+            "Game-0123456abcde-cfr0.152.0", "a-b-0123456abcde-ilspy1"]
+    bad = ["notes-cfr-backup", "my-ilspy-notes", "unrelated-stuff", "Old-dead-ilspy0",
+           "Game-0123456abcd-ilspy1", "Game-0123456abcdeG-ilspy1"]
+    for name in good:
+        d = tmp_path / name
+        d.mkdir()
+        assert D._is_managed_snapshot(d), name
+    for name in bad:
+        d = tmp_path / name
+        d.mkdir()
+        assert not D._is_managed_snapshot(d), name
+
+
 def test_tmp_cleanup_scope_and_timing(fake):
     dll, _ = fake
     root = D.snapshot_root()
@@ -183,16 +198,21 @@ def test_tmp_cleanup_scope_and_timing(fake):
     stale = root / (D.TMP_PREFIX + "crashed" + ".tmp")
     stale.mkdir()
     (stale / "junk.cs").write_text("x")
-    old = time.time() - D.EXPORT_TIMEOUT - 60
+    old = time.time() - D.STALE_TMP_AGE - 60
     os.utime(stale, (old, old))
-    active = root / (D.TMP_PREFIX + "running" + ".tmp")   # export in progress: keep
+    active = root / (D.TMP_PREFIX + "running" + ".tmp")   # .NET export in progress: keep
     active.mkdir()
     (active / "busy.cs").write_text("x")
+    java_active = root / (D.TMP_PREFIX + "java" + ".tmp")  # 400 s into a 600 s Java export: keep
+    java_active.mkdir()
+    (java_active / "busy.java").write_text("x")
+    mid = time.time() - 400
+    os.utime(java_active, (mid, mid))
     unrelated = root / "user-notes"                       # not ours: never touched
     unrelated.mkdir()
     D.decompile(str(dll))
     assert not stale.exists()
-    assert active.is_dir()
+    assert active.is_dir() and java_active.is_dir()
     assert unrelated.is_dir()
 
 
@@ -200,29 +220,30 @@ def test_cache_limit_only_evicts_managed_snapshots(fake, monkeypatch):
     dll, _ = fake
     root = D.snapshot_root()
     root.mkdir(parents=True, exist_ok=True)
-    managed, unrelated = root / "Old-dead-ilspy0", root / "unrelated-stuff"
-    for d in (managed, unrelated):
+    managed = root / "Old-dead-0123456abcde-ilspy0"
+    unrelated = [root / "unrelated-stuff", root / "notes-cfr-backup", root / "my-ilspy-notes"]
+    for d in [managed, *unrelated]:
         d.mkdir()
         (d / "x.cs").write_text("x" * 500)
     os.utime(managed, (1_000_000, 1_000_000))
     monkeypatch.setenv("FASTSEARCH_DECOMPILE_MAX_BYTES", "100")
     D.decompile(str(dll))
     assert not managed.exists()
-    assert unrelated.is_dir()
+    assert all(d.is_dir() for d in unrelated)
 
 
 def test_failed_eviction_keeps_bytes_counted(tmp_path, monkeypatch):
     # The locked snapshot fails to delete; its bytes stay counted, so eviction
     # must still remove the next-oldest managed snapshot to honor the cap.
     root = tmp_path
-    keep = root / "keep-ilspy9"
-    keep.mkdir()
-    (keep / "k.cs").write_text("x" * 100)
-    locked, victim = root / "A-locked-ilspy0", root / "B-old-ilspy0"
+    keep, locked, victim = root / "keep-0123456abcde-ilspy9", root / "A-locked-0123456abcde-ilspy0", \
+        root / "B-old-0123456abcde-ilspy0"
     for d, mtime in ((locked, 1_000_000), (victim, 2_000_000)):
         d.mkdir()
         (d / "x.cs").write_text("x" * 500)
         os.utime(d, (mtime, mtime))
+    keep.mkdir()
+    (keep / "k.cs").write_text("x" * 100)
     real_rmtree = shutil.rmtree
 
     def failing_rmtree(p, **kw):
@@ -241,7 +262,7 @@ def test_cache_limit_evicts_oldest_snapshots(fake, monkeypatch):
     dll, _ = fake
     root = D.snapshot_root()
     root.mkdir(parents=True, exist_ok=True)
-    old1, old2 = root / "OldA-dead-ilspy0", root / "OldB-dead-ilspy0"
+    old1, old2 = root / "OldA-dead-0123456abcde-ilspy0", root / "OldB-dead-0123456abcde-ilspy0"
     for d, mtime in ((old1, 1_000_000), (old2, 2_000_000)):
         d.mkdir()
         (d / "x.cs").write_text("x" * 200)

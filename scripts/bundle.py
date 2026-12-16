@@ -32,10 +32,12 @@ MANIFEST = ROOT / "src" / "fastsearch_mcp" / "bundled-binaries.json"
 BIN = Path("src") / "fastsearch_mcp" / "bin"
 DEPLOY = ROOT / "deploy" / "search-only"
 # The share package ships exactly the runtime modules plus the pinned-binary manifest.
-SEARCH_ONLY_MODULES = ["__init__.py", "__main__.py", "binaries.py", "decompile.py", "search.py", "server.py"]
+SEARCH_ONLY_MODULES = ["__init__.py", "__main__.py", "binaries.py", "decompile.py",
+                       "java_decompile.py", "search.py", "server.py"]
 SEARCH_ONLY_DESCRIPTION = ("MCP server giving AI agents fast, gitignore-aware file & text search via fd and "
-                           "ripgrep, plus version-pinned .NET decompile snapshots (Windows-friendly). "
+                           "ripgrep, plus version-pinned .NET and Java decompile snapshots (Windows-friendly). "
                            "Portable share build.")
+SEARCH_ONLY_OUT = ROOT / "dist" / "Fastsearch-MCP-Share"
 SKIP = {".venv", "__pycache__", ".pytest_cache"}
 
 

@@ -354,7 +354,7 @@ def test_mcp_stdio_roundtrip(proj):
                 definitions = (await s.list_tools()).tools
                 assert all(t.description.count('MUST use') == 1 and len(t.description) < 1000 for t in definitions)
                 tools = {t.name for t in definitions}
-                assert tools == {"find_files", "search_text", "count_matches", "read_lines", "tree", "decompile"}
+                assert tools == {"find_files", "search_text", "count_matches", "read_lines", "tree", "decompile", "java_decompile"}
                 res = await s.call_tool("search_text", {"pattern": "hello_world", "path": proj, "context": 1})
                 text = res.content[0].text
                 assert not res.model_dump(by_alias=True)["isError"]

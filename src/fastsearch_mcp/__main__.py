@@ -22,7 +22,8 @@ def _describe(path: str) -> tuple[bool, str]:
 
 
 def _doctor() -> int:
-    """Report which fd/rg (and optionally ilspycmd) will be used, plus key settings."""
+    """Report which fd/rg (and optionally ilspycmd / java decompilers) will be used,
+    plus key settings. Never downloads: optional tools are only located, not fetched."""
     from .binaries import TOOLS, BinaryNotFound, cache_dir, find_existing
     from .decompile import max_cache_bytes, snapshot_root
     from .search import default_timeout
@@ -55,6 +56,23 @@ def _doctor() -> int:
               else f"ilspycmd: optional, unusable at {exe}  ({desc})")
     except Exception as e:  # optional tool, only used by the decompile tool
         print(f"ilspycmd: optional, not available ({e})")
+
+    try:  # optional; the java_decompile tool degrades gracefully when missing
+        from .java_decompile import BACKENDS, find_java, java_major, locate_backend
+        try:
+            java = find_java()
+            print(f"java: {java}  (major {java_major(java)})")
+        except Exception as e:
+            print(f"java: optional, not available ({e})")
+        for tool in BACKENDS:
+            found = locate_backend(tool)  # env / bundled / cache only; no download here
+            if found:
+                print(f"{tool.name}: {found}")
+            else:
+                print(f"{tool.name}: optional, not available "
+                      f"(set {tool.env}, install the bundled jar, or allow download)")
+    except Exception as e:
+        print(f"java decompilers: optional, not available ({e})")
 
     print(f"settings: timeout={default_timeout()}s, "
           f"decompile cache {snapshot_root()} (cap {max_cache_bytes()} bytes)")

@@ -51,7 +51,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $packageRoot '01-
 
 也可直接执行已检查的脚本中的 uv 命令；不修改用户或机器级 ExecutionPolicy。
 
-### 4. 验证依赖与六个工具
+### 4. 验证依赖与七个工具
 
 ```powershell
 $python = Join-Path $packageRoot '.venv/Scripts/python.exe'
@@ -62,9 +62,9 @@ if ($LASTEXITCODE -ne 0) { throw 'Binary check failed' }
 if ($LASTEXITCODE -ne 0) { throw 'MCP self-check failed' }
 ```
 
-本包已携带 Windows x64 的 fd 10.5.2、ripgrep 15.2.0 与 ilspycmd 11.2.0（Native AOT 反编译器，无需 .NET），安装时随 Python 包复制，运行时优先于 PATH 和下载缓存使用。无需另外安装这些工具。--doctor 输出应指向安装包的 fastsearch_mcp/bin 子目录。如用户设置了 FASTSEARCH_FD_PATH / FASTSEARCH_RG_PATH，它们优先于随包版本，检查是否有陈旧覆盖。可设置 FASTSEARCH_NO_DOWNLOAD=1 验证不需要下载。
+本包已携带 Windows x64 的 fd 10.5.2、ripgrep 15.2.0、ilspycmd 11.2.0（Native AOT 反编译器，无需 .NET）以及 Vineflower 1.12.0 / CFR 0.152（Java 反编译器 JAR），安装时随 Python 包复制，运行时优先于 PATH 和下载缓存使用。无需另外安装这些工具。Java 反编译需要本机已安装 Java 17+（仅用 CFR 时 8+），Java 运行时不随包提供；--doctor 会显示找到的 Java 和反编译器，且 --doctor 本身不联网下载。--doctor 输出应指向安装包的 fastsearch_mcp/bin 子目录。如用户设置了 FASTSEARCH_FD_PATH / FASTSEARCH_RG_PATH / FASTSEARCH_JAVA_PATH，它们优先于随包版本，检查是否有陈旧覆盖。可设置 FASTSEARCH_NO_DOWNLOAD=1 验证不需要下载。
 
-check.py 通过 stdio 实际启动 MCP 并调用全部六个工具，确认使用的是随包 ilspycmd，检查必用规则、旧路径限制变量不再生效、错误标记以及没有创建使用日志目录，预期打印 PASS。它使用临时数据，不搜索用户项目。
+check.py 通过 stdio 实际启动 MCP 并调用全部七个工具，确认使用的是随包 ilspycmd、Vineflower 和 CFR，检查必用规则、旧路径限制变量不再生效、错误标记以及没有创建使用日志目录，预期打印 PASS。它使用临时数据，不搜索用户项目。
 
 ### 5. 配置客户端
 
@@ -83,7 +83,7 @@ check.py 通过 stdio 实际启动 MCP 并调用全部六个工具，确认使�
 
 按客户端支持的方式重新连接 MCP。必须用户手动重启或点击重连时，明确告知；不要擅自结束用户其他任务。
 
-连接后应列出 tree、find_files、count_matches、search_text、read_lines、decompile。在当前任务的项目目录做一次小范围 tree 或 find_files。当前会话不能加载新工具时，报告“安装、自检与配置完成，客户端重连待验证”，不要把独立自检当作客户端接通证据。
+连接后应列出 tree、find_files、count_matches、search_text、read_lines、decompile、java_decompile。在当前任务的项目目录做一次小范围 tree 或 find_files。当前会话不能加载新工具时，报告“安装、自检与配置完成，客户端重连待验证”，不要把独立自检当作客户端接通证据。
 
 ### 7. 向用户交付
 

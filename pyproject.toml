@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "fastsearch-mcp"
 version = "0.3.0"
-description = "MCP server giving AI agents fast, gitignore-aware file & text search via fd and ripgrep, plus version-pinned .NET decompile snapshots (Windows-friendly)."
+description = "MCP server giving AI agents fast, gitignore-aware file & text search via fd and ripgrep, plus version-pinned .NET and Java decompile snapshots (Windows-friendly)."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
